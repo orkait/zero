@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -494,6 +495,54 @@ func TestNewRejectsUnsupportedProviderKind(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), `unsupported provider kind "bedrock"`) {
 		t.Fatalf("error = %q, want unsupported provider kind", err.Error())
+	}
+}
+
+func TestCodexNewModelUsesDiscoveredProtocol(t *testing.T) {
+	const id = "future-coding-model"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test" {
+			t.Error("missing auth")
+		}
+		switch r.URL.Path {
+		case "/models":
+			fmt.Fprintf(w, `{"models":[{"slug":%q,"visibility":"list","use_responses_lite":true,"default_reasoning_level":"low"}]}`, id)
+		case "/responses":
+			var body struct {
+				Model     string
+				Reasoning struct{ Effort string }
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if r.Header.Get("x-openai-internal-codex-responses-lite") != "true" || body.Model != id || body.Reasoning.Effort != "low" {
+				t.Errorf("did not use live Codex metadata: %+v", body)
+			}
+			fmt.Fprint(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n")
+		default:
+			t.Error("unexpected endpoint")
+		}
+	}))
+	defer server.Close()
+	p, err := New(config.ProviderProfile{Name: "chatgpt", CatalogID: "chatgpt", BaseURL: server.URL, Model: id}, Options{
+		HTTPClient: server.Client(),
+		OAuthResolver: func(context.Context, bool) (string, string, bool, error) {
+			return "Authorization", "Bearer test", true, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := p.StreamCompletion(t.Context(), zeroruntime.CompletionRequest{
+		Messages: []zeroruntime.Message{{Role: zeroruntime.MessageRoleUser, Content: "hello"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for event := range stream {
+		if event.Type == zeroruntime.StreamEventError {
+			t.Fatal(event.Error)
+		}
 	}
 }
 

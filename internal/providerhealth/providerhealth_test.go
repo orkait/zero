@@ -13,6 +13,17 @@ import (
 	"github.com/Twigpine/zero/internal/config"
 )
 
+func TestChatGPTHealthUsesCodexCatalogProtocol(t *testing.T) {
+	profile := config.ProviderProfile{CatalogID: "chatgpt", BaseURL: "https://chatgpt.com/backend-api/codex"}
+	req, _, err := healthRequest(t.Context(), profile, config.ProviderKindOpenAICompatible, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.URL.Query().Get("client_version") != "0.180.0" || req.Header.Get("version") != "0.180.0" {
+		t.Fatal("Codex version missing on the health probe")
+	}
+}
+
 func TestProbeConfigOnlyMissingProviderFails(t *testing.T) {
 	result := Probe(context.Background(), Options{})
 

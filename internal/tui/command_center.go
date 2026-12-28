@@ -805,7 +805,7 @@ func opencodeGoKeyAvailable(profile config.ProviderProfile) bool {
 }
 
 func ambientCredentialAvailable(profile config.ProviderProfile) bool {
-	return clineSessionAvailable(profile) || opencodeGoKeyAvailable(profile)
+	return clineSessionAvailable(profile) || opencodeGoKeyAvailable(profile) || providers.HasCodexCLILogin(profile)
 }
 
 func providerSwitchCredentialMissingText(profile config.ProviderProfile) string {

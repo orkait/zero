@@ -4,9 +4,26 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Twigpine/zero/internal/config"
 	"github.com/Twigpine/zero/internal/modelregistry"
 	"github.com/Twigpine/zero/internal/providermodeldiscovery"
 )
+
+func TestCodexWindowUsesAccountBeforePublicCatalog(t *testing.T) {
+	const id = "gpt-6.3-astra"
+	m := model{
+		providerName:    "chatgpt",
+		providerProfile: config.ProviderProfile{Name: "chatgpt", CatalogID: "chatgpt", Model: id},
+		modelCatalog:    mustTestModelRegistry(t, testModelEntry(id, 1_050_000, []modelregistry.ModelCapability{modelregistry.ModelCapabilityChat})),
+	}
+	if got := m.modelContextWindow(id); got != 872_000 {
+		t.Errorf("Codex window without live metadata = %d", got)
+	}
+	m.modelPickerLiveByProvider = map[string][]providermodeldiscovery.Model{"chatgpt": {{ID: id, ContextWindow: 500_000}}}
+	if got := m.modelContextWindow(id); got != 500_000 {
+		t.Errorf("account-specific window = %d", got)
+	}
+}
 
 func TestModelContextWindowUsesCachedCatalog(t *testing.T) {
 	registry := mustTestModelRegistry(t, testModelEntry("custom-long-context", 12345, []modelregistry.ModelCapability{

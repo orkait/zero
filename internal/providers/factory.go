@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/Twigpine/zero/internal/config"
 	"github.com/Twigpine/zero/internal/modelregistry"
 	"github.com/Twigpine/zero/internal/oauth"
 	"github.com/Twigpine/zero/internal/providercatalog"
 	"github.com/Twigpine/zero/internal/providermodelcatalog"
+	"github.com/Twigpine/zero/internal/providermodeldiscovery"
 	"github.com/Twigpine/zero/internal/providers/anthropic"
 	"github.com/Twigpine/zero/internal/providers/cline"
 	"github.com/Twigpine/zero/internal/providers/gemini"
@@ -149,6 +151,14 @@ func resolveCapabilities(profile config.ProviderProfile, options Options) (zeror
 	caps := zeroruntime.ProviderCapabilities{
 		Model:           resolved.apiModel,
 		MaxOutputTokens: resolved.maxOutputTokens,
+	}
+	if model, ok := providermodelcatalog.CodexLiteModel(resolved.apiModel); ok && isCodexCatalog(profile, resolved) {
+		caps.ContextWindow = model.ContextWindow
+		caps.SupportsVision = true
+		caps.SupportsReasoning = true
+		caps.SupportsPromptCache = true
+		caps.ReasoningEfforts = append([]string{}, model.ReasoningEfforts...)
+		return caps, nil
 	}
 	registry, err := defaultRegistry(options.ModelRegistry)
 	if err != nil {
@@ -412,6 +422,29 @@ func sessionHeaderForProfile(profile config.ProviderProfile, resolved resolvedPr
 // login than the bearer — a mismatch the backend rejects.
 func newCodexProvider(profile config.ProviderProfile, resolved resolvedProfile, options Options) (zeroruntime.Provider, error) {
 	accountKey := options.OAuthLoginKey
+	account := CodexAccountResolverForLogin(accountKey)
+	var discover openai.CodexModelResolver
+	if options.OAuthResolver != nil {
+		profile.BaseURL = resolved.baseURL
+		profile.ProviderKind = config.ProviderKindOpenAICompatible
+		discover = func(ctx context.Context) (bool, string, bool) {
+			const catalogTimeout = 3 * time.Second
+			ctx, cancel := context.WithTimeout(ctx, catalogTimeout)
+			defer cancel()
+			models, err := providermodeldiscovery.Discover(ctx, profile, providermodeldiscovery.Options{
+				HTTPClient: options.HTTPClient, OAuthResolver: options.OAuthResolver,
+				CodexAccountResolver: account, UserAgent: options.UserAgent,
+			})
+			if err == nil {
+				for _, model := range models {
+					if model.ID == resolved.apiModel && model.UseResponsesLite != nil {
+						return *model.UseResponsesLite, model.DefaultReasoningEffort, true
+					}
+				}
+			}
+			return false, "", false
+		}
+	}
 	return openai.NewCodexProvider(openai.CodexOptions{
 		Options: openai.Options{
 			BaseURL:         resolved.baseURL,
@@ -432,7 +465,8 @@ func newCodexProvider(profile config.ProviderProfile, resolved resolvedProfile, 
 		// override. The codex provider's constructor derives the
 		// `/responses` endpoint from BaseURL, so the factory stays out of
 		// the path.
-		AccountResolver: CodexAccountResolverForLogin(accountKey),
+		AccountResolver: account,
+		ModelResolver:   discover,
 	})
 }
 
@@ -442,6 +476,9 @@ func newCodexProvider(profile config.ProviderProfile, resolved resolvedProfile, 
 // immediately without restarting the agent. Returns "" when key is empty (no
 // OAuth login), or the token is absent or carries no account claim.
 func codexAccountForKey(key string) string {
+	if account, ok := strings.CutPrefix(key, codexCLIAccountPrefix); ok {
+		return account
+	}
 	if key == "" {
 		return ""
 	}

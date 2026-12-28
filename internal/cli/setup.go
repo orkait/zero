@@ -14,6 +14,7 @@ import (
 	"github.com/Twigpine/zero/internal/providercatalog"
 	"github.com/Twigpine/zero/internal/providerhealth"
 	"github.com/Twigpine/zero/internal/provideronboarding"
+	"github.com/Twigpine/zero/internal/providers"
 	"github.com/Twigpine/zero/internal/tui"
 )
 
@@ -328,7 +329,7 @@ func providerHasOAuthLogin(profile config.ProviderProfile, oauthLogins map[strin
 			return true
 		}
 	}
-	return false
+	return providers.HasCodexCLILogin(profile)
 }
 
 // oauthLoggedInProviders returns the set of provider names that have a stored

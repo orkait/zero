@@ -96,7 +96,10 @@ eof_line: "*** End of File" LF
 type responsesRequest struct {
 	Type               string              `json:"type,omitempty"`
 	Model              string              `json:"model"`
-	Instructions       string              `json:"instructions"`
+	Instructions       string              `json:"instructions,omitempty"`
+	ToolChoice         string              `json:"tool_choice,omitempty"`
+	Text               *responsesText      `json:"text,omitempty"`
+	ClientMetadata     map[string]string   `json:"client_metadata,omitempty"`
 	PreviousResponseID string              `json:"previous_response_id,omitempty"`
 	Input              []inputItem         `json:"input"`
 	Stream             bool                `json:"stream"`
@@ -114,20 +117,33 @@ type responsesRequest struct {
 // chat-completions `reasoning_effort` field is nested under `reasoning.effort`
 // here; omitted entirely when the caller requests no (or an unsupported) effort.
 type responsesReasoning struct {
-	Effort string `json:"effort,omitempty"`
+	Context string `json:"context,omitempty"`
+	Effort  string `json:"effort,omitempty"`
 	// Summary requests a streamed reasoning summary ("auto" lets the API pick a
 	// level). Without it the backend emits no reasoning events, so a long thinking
 	// phase produces zero visible output and reads as a hang in the UI.
 	Summary string `json:"summary,omitempty"`
 }
 
+type responsesText struct {
+	Verbosity string `json:"verbosity"`
+}
+
+type toolNamespace struct {
+	Type        string          `json:"type"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Tools       []responsesTool `json:"tools"`
+}
+
 // inputItem is one element of the Responses `input` array. The Type field
 // dispatches between message / reasoning / function_call / function_call_output.
 type inputItem struct {
-	Type    string        `json:"type"`
-	Role    string        `json:"role,omitempty"`
-	Content []contentItem `json:"content,omitempty"`
-	Phase   string        `json:"phase,omitempty"`
+	Tools   []toolNamespace `json:"tools,omitempty"`
+	Type    string          `json:"type"`
+	Role    string          `json:"role,omitempty"`
+	Content []contentItem   `json:"content,omitempty"`
+	Phase   string          `json:"phase,omitempty"`
 	// reasoning fields
 	Summary          json.RawMessage `json:"summary,omitempty"`
 	EncryptedContent string          `json:"encrypted_content,omitempty"`
@@ -425,6 +441,9 @@ func (p *CodexProvider) buildResponsesRequest(request zeroruntime.CompletionRequ
 	}
 	if tier := openAIServiceTier(request.ServiceTier); tier != "" {
 		req.ServiceTier = tier
+	}
+	if p.liteDefaultEffort != "" {
+		p.applyLite(req)
 	}
 	return req, nil
 }

@@ -19,6 +19,48 @@ import (
 	"github.com/Twigpine/zero/internal/zeroruntime"
 )
 
+func TestCodexLiteSocketUsesTheRequestSession(t *testing.T) {
+	const sessionID = "codex-test-session"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("session-id") != sessionID || r.Header.Get("version") != "0.180.0" ||
+			r.Header.Get("x-openai-internal-codex-responses-lite") != "true" {
+			t.Error("missing Codex session or protocol headers")
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		_, frame, err := conn.Read(r.Context())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		var body responsesRequest
+		if err := json.Unmarshal(frame, &body); err != nil {
+			t.Error(err)
+			return
+		}
+		if body.Type != "response.create" || body.ClientMetadata["session_id"] != sessionID ||
+			body.PromptCacheKey != sessionID || body.Reasoning == nil || body.Reasoning.Effort != "medium" {
+			t.Error("wrong WebSocket request identity or default effort")
+		}
+		writeWebSocketEvents(r.Context(), conn, `{"type":"response.completed","response":{"id":"resp-1","status":"completed"}}`)
+	}))
+	defer server.Close()
+	p, err := NewCodexProvider(CodexOptions{Options: Options{BaseURL: server.URL, Model: "gpt-6.3-astra", APIKey: "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := openCodexSession(t, p)
+	defer session.Close()
+	collectCodexSessionEvents(t, session, zeroruntime.CompletionRequest{
+		PromptCacheKey: sessionID,
+		Messages:       []zeroruntime.Message{{Role: zeroruntime.MessageRoleUser, Content: "hello"}},
+	})
+}
+
 func TestCodexTurnSessionChainsOnlyAppendOnlyRequests(t *testing.T) {
 	var mu sync.Mutex
 	requests := []map[string]any{}

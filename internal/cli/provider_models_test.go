@@ -47,7 +47,7 @@ func TestRunProvidersModelsJSON(t *testing.T) {
 	var stderr bytes.Buffer
 	deps := commandCenterDeps(t)
 	deps.discoverProviderModels = func(_ context.Context, _ config.ProviderProfile) ([]providermodeldiscovery.Model, error) {
-		return []providermodeldiscovery.Model{{ID: "m1", Description: "d1"}, {ID: "m2"}}, nil
+		return []providermodeldiscovery.Model{{ID: "m1", Description: "d1", ContextWindow: 872_000}, {ID: "m2"}}, nil
 	}
 
 	exitCode := runWithDeps([]string{"providers", "models", "--json"}, &stdout, &stderr, deps)
@@ -59,8 +59,9 @@ func TestRunProvidersModelsJSON(t *testing.T) {
 		Provider string `json:"provider"`
 		Count    int    `json:"count"`
 		Models   []struct {
-			ID          string `json:"id"`
-			Description string `json:"description"`
+			ID            string `json:"id"`
+			Description   string `json:"description"`
+			ContextWindow int    `json:"context_window"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(stdout.Bytes(), &payload); err != nil {
@@ -69,7 +70,7 @@ func TestRunProvidersModelsJSON(t *testing.T) {
 	if payload.Provider != "work" || payload.Count != 2 || len(payload.Models) != 2 {
 		t.Fatalf("payload = %#v", payload)
 	}
-	if payload.Models[0].ID != "m1" || payload.Models[0].Description != "d1" {
+	if payload.Models[0].ID != "m1" || payload.Models[0].Description != "d1" || payload.Models[0].ContextWindow != 872_000 {
 		t.Fatalf("model[0] = %#v", payload.Models[0])
 	}
 	// A model with no description omits the field rather than emitting an empty string.

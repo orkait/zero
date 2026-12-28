@@ -70,6 +70,9 @@ func runProvidersModels(args []string, stdout io.Writer, stderr io.Writer, deps 
 		items := make([]map[string]any, 0, len(models))
 		for _, model := range models {
 			entry := map[string]any{"id": model.ID}
+			if model.ContextWindow > 0 {
+				entry["context_window"] = model.ContextWindow
+			}
 			if description := strings.TrimSpace(model.Description); description != "" {
 				entry["description"] = description
 			}

@@ -9,6 +9,20 @@ import (
 	"github.com/Twigpine/zero/internal/testutil"
 )
 
+func TestCodexEffortsPreferTheAccountAndSupportOfflineSelection(t *testing.T) {
+	const id = "gpt-6.3-astra"
+	profile := config.ProviderProfile{CatalogID: "chatgpt", Model: id}
+	var registry modelregistry.Registry
+	levels, known := ReasoningEfforts(registry, profile, id, nil)
+	if !known || !slices.Contains(levels, modelregistry.ReasoningEffort("xhigh")) {
+		t.Fatalf("offline Codex levels = %v, known = %v", levels, known)
+	}
+	live := []Model{{ID: id, ReasoningEfforts: []string{"low", "medium"}}}
+	if levels, known := ReasoningEfforts(registry, profile, id, live); !known || len(levels) != 2 {
+		t.Fatalf("live Codex levels = %v, known = %v", levels, known)
+	}
+}
+
 // The registry comes first, then the provider's own list, then the list on disk.
 // A name that looks familiar is only a guess.
 func TestReasoningEffortsSources(t *testing.T) {

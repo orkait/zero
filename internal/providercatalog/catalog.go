@@ -10,6 +10,11 @@ import (
 type Transport string
 
 const (
+	CodexBaseURL      = "https://chatgpt.com/backend-api/codex"
+	CodexDefaultModel = "gpt-6.3-astra"
+)
+
+const (
 	TransportOpenAI              Transport = "openai"
 	TransportAnthropic           Transport = "anthropic"
 	TransportGoogle              Transport = "google"
@@ -143,13 +148,8 @@ var descriptors = []Descriptor{
 	// OAuth login routes to chatgpt.com/backend-api/codex/responses (NOT
 	// api.openai.com). The Codex path injects `originator: codex_cli_rs` and the
 	// `chatgpt-account-id` claim as headers; see internal/providers/openai/codex.go.
-	// AuthEnvVars is empty (no API-key path) and the OAuth preset is the only
-	// way in; RequiresAuth is forced true so catalog consumers know the provider
-	// needs an interactive login before a request will succeed.
 	func() Descriptor {
-		// New ChatGPT profiles follow the vendor's GPT-5.5 replacement guidance:
-		// https://learn.chatgpt.com/docs/models#gpt-55-retirement
-		d := openAICompat("chatgpt", "ChatGPT", "https://chatgpt.com/backend-api/codex", "gpt-6.1-sol", nil)
+		d := openAICompat("chatgpt", "ChatGPT", CodexBaseURL, CodexDefaultModel, nil)
 		d.RequiresAuth = true
 		return oauthProvider(d, false, false)
 	}(),

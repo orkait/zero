@@ -111,6 +111,18 @@ Pick **Sign in with OAuth** → the list of providers that do real OAuth → cho
   Cloudflare-gated: requests from a non-Codex client can still be challenged, and
   the `chatgpt-proxy` route in §2 is the conservative fallback.
 
+  If you already use the Codex CLI, run `zero providers add chatgpt` to add the
+  official endpoint. Zero prefers its own saved OAuth login. Otherwise it reads
+  the ChatGPT access token and account ID from `$CODEX_HOME/auth.json` or
+  `~/.codex/auth.json`. Codex owns token renewal. After switching accounts,
+  reopen the profile. Custom endpoints cannot use this fallback.
+
+  New profiles default to GPT-6.3 Astra. The live list supplies model IDs,
+  maximum context windows and reasoning levels. A new model can select
+  Responses Lite without a Zero release. Use `zero providers models chatgpt --json`
+  to inspect the account list. Use `zero exec --reasoning-effort medium` for
+  a single run with the active provider.
+
   ChatGPT model availability comes from the authenticated Codex catalog. Open
   `/model` or run `/model list` to refresh it; `Ctrl+R` retries from the picker.
   If discovery fails, the picker reports the error and labels fallback suggestions
