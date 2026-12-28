@@ -128,6 +128,10 @@ func TestDiscoverOpenAICompatibleModelsFetchesModelsEndpoint(t *testing.T) {
 	}
 }
 
+func parseModelsResponse(body []byte) ([]Model, error) {
+	return parseProviderModelsResponse(body, "")
+}
+
 func TestParseModelsResponseCapturesContextAndFree(t *testing.T) {
 	models, err := parseModelsResponse([]byte(`{
 		"data": [
@@ -602,8 +606,8 @@ func TestDiscoverChatGPTModelsUsesOAuthAndCodexHeaders(t *testing.T) {
 		if got := r.URL.Path; got != "/backend-api/codex/models" {
 			t.Errorf("path = %q, want Codex models endpoint", got)
 		}
-		if got := r.URL.Query().Get("client_version"); got != chatGPTModelsProtocolVersion {
-			t.Errorf("client_version = %q, want %q", got, chatGPTModelsProtocolVersion)
+		if got := r.URL.Query().Get("client_version"); got != r.Header.Get("version") {
+			t.Errorf("client_version = %q, want %q", got, r.Header.Get("version"))
 		}
 		wantToken := "Bearer old-token"
 		wantAccount := "old-account"

@@ -19,7 +19,9 @@ import (
 // that is good enough to offer, but not to turn down a level the user asked for.
 func ReasoningEfforts(registry modelregistry.Registry, profile config.ProviderProfile, model string, models []Model) (levels []modelregistry.ReasoningEffort, known bool) {
 	model = strings.TrimSpace(model)
-	if _, ok := registry.Get(model); ok {
+	codex, lite := providermodelcatalog.CodexLiteModel(model)
+	lite = lite && providercatalog.NormalizeID(profile.CatalogID) == "chatgpt"
+	if _, ok := registry.Get(model); ok && !lite {
 		return registry.ReasoningEfforts(model), true
 	}
 	for _, listed := range models {
@@ -28,6 +30,9 @@ func ReasoningEfforts(registry modelregistry.Registry, profile config.ProviderPr
 		if slices.ContainsFunc(listed.ReasoningEfforts, isLevel) && strings.EqualFold(strings.TrimSpace(listed.ID), model) {
 			return modelregistry.ReasoningEffortLevels(listed.ReasoningEfforts), true
 		}
+	}
+	if lite {
+		return modelregistry.ReasoningEffortLevels(codex.ReasoningEfforts), true
 	}
 	if provider, ok := profileDescriptor(profile); ok {
 		levels, known = modelregistry.ListedReasoningEfforts(providermodelcatalog.ModelsDevProviderID(provider), model)

@@ -7,6 +7,8 @@ import (
 
 	"github.com/Twigpine/zero/internal/config"
 	"github.com/Twigpine/zero/internal/modelregistry"
+	"github.com/Twigpine/zero/internal/providercatalog"
+	"github.com/Twigpine/zero/internal/providermodelcatalog"
 	"github.com/Twigpine/zero/internal/providermodeldiscovery"
 )
 
@@ -80,7 +82,9 @@ func (m model) modelContextWindow(modelName string) int {
 	if trimmed == "" {
 		return 0
 	}
-	if entry, ok := m.modelCatalog.Resolve(trimmed); ok && entry.ContextLimits.ContextWindow > 0 {
+	codex, lite := providermodelcatalog.CodexLiteModel(trimmed)
+	lite = lite && providercatalog.NormalizeID(m.providerProfile.CatalogID) == "chatgpt"
+	if entry, ok := m.modelCatalog.Resolve(trimmed); ok && !lite && entry.ContextLimits.ContextWindow > 0 {
 		return entry.ContextLimits.PromptLimit()
 	}
 	// Live-discovered window, preferring the ACTIVE route's models in the same key
@@ -92,6 +96,9 @@ func (m model) modelContextWindow(modelName string) int {
 		if window := discoveredContextWindow(m.modelPickerLiveByProvider[key], trimmed); window > 0 {
 			return window
 		}
+	}
+	if lite {
+		return codex.ContextWindow
 	}
 	// A custom/local Ollama model tag has no curated-catalog entry, and its
 	// OpenAI-compatible /v1/models listing (the discoveredContextWindow source

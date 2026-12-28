@@ -131,10 +131,15 @@ var curatedModels = map[string][]Model{
 	"chatgpt": {
 		// Suggestions only: availability comes from the authenticated Codex catalog.
 		// https://learn.chatgpt.com/docs/models
-		{ID: "gpt-6.1-sol", Description: "balanced Codex model"},
-		{ID: "gpt-6.1-terra", Description: "fast model for writing, visual understanding, and computer use"},
-		{ID: "gpt-6-astra", Description: "advanced reasoning model"},
-		{ID: "gpt-6-luna", Description: "efficient coding model"},
+		codexModel(providercatalog.CodexDefaultModel, "GPT-6.3 Astra", "medium"),
+		codexModel("gpt-6.2-astra", "GPT-6.2 Astra", "low"),
+		codexModel("gpt-6.2-sol", "GPT-6.2 Sol", "low"),
+		codexModel("gpt-6.1-terra", "GPT-6.1 Terra", "low"),
+		codexModel("gpt-6.1-sol", "GPT-6.1 Sol", "low"),
+		codexModel("gpt-6-astra", "GPT-6 Astra", "medium"),
+		codexModel("gpt-6-sol", "GPT-6 Sol", "medium"),
+		codexModel("gpt-6-luna", "GPT-6 Luna", "medium"),
+		codexModel("gpt-5.6-luna", "GPT-5.6 Luna", "medium"),
 	},
 	"deepseek": {
 		{ID: "deepseek-chat", Description: "catalog default"},
@@ -316,6 +321,26 @@ var curatedModels = map[string][]Model{
 	"custom-anthropic-compatible": {
 		{ID: "custom-model", Description: "custom endpoint model"},
 	},
+}
+
+func codexModel(id, label, effort string) Model {
+	levels := []string{"low", "medium", "high", "xhigh", "max"}
+	if !strings.HasSuffix(id, "-luna") {
+		levels = append(levels, "ultra")
+	}
+	return Model{
+		ID: id, Description: label, ContextWindow: 872_000,
+		ToolCall: true, Reasoning: true, ReasoningEfforts: levels, DefaultReasoningEffort: effort,
+	}
+}
+
+func CodexLiteModel(id string) (Model, bool) {
+	for _, model := range curatedModels["chatgpt"] {
+		if model.ID == id {
+			return model, true
+		}
+	}
+	return Model{}, false
 }
 
 func Models(provider providercatalog.Descriptor) []Model {

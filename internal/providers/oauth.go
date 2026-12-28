@@ -34,7 +34,7 @@ func OAuthLoginForProfile(profile config.ProviderProfile) (providerio.TokenResol
 	}
 	_, key, ok := oauth.FirstStored(store, candidates)
 	if !ok {
-		return nil, ""
+		return codexCLILogin(profile)
 	}
 	manager, err := oauth.NewManager(oauth.ManagerOptions{
 		Store:        store,

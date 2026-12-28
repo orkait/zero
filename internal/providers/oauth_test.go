@@ -11,6 +11,51 @@ import (
 	"github.com/Twigpine/zero/internal/oauth"
 )
 
+func TestCodexCLIAccountBinding(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	t.Setenv("ZERO_OAUTH_STORAGE", "file")
+	t.Setenv("ZERO_OAUTH_TOKENS_PATH", filepath.Join(dir, "zero.json"))
+	write := func(tokens string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(tokens), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"auth_mode":"chatgpt","tokens":{"access_token":"access","id_token":"identity","refresh_token":"refresh","account_id":"account"}}`)
+	profile := config.ProviderProfile{Name: "codex", CatalogID: "chatgpt", BaseURL: "https://chatgpt.com/backend-api/codex"}
+	resolver, key := OAuthLoginForProfile(profile)
+	if resolver == nil {
+		t.Fatal("Codex CLI login unavailable")
+	}
+	header, value, ok, err := resolver(t.Context(), false)
+	if err != nil || !ok || header != "Authorization" || value != "Bearer access" {
+		t.Fatal("wrong Codex bearer")
+	}
+	if account, ok, err := CodexAccountResolverForLogin(key)(t.Context()); err != nil || !ok || account != "account" {
+		t.Fatal("wrong Codex account")
+	}
+	for _, base := range []string{"https://chatgpt.com.example.org/backend-api/codex", "http://chatgpt.com/backend-api/codex", "https://gateway.example/v1"} {
+		other := profile
+		other.BaseURL = base
+		if login, _ := OAuthLoginForProfile(other); login != nil {
+			t.Fatalf("attached CLI credentials to %s", base)
+		}
+	}
+	write(`{"auth_mode":"chatgpt","tokens":{"access_token":"rotated","account_id":"account"}}`)
+	if _, token, ok, err := resolver(t.Context(), true); err != nil || !ok || token != "Bearer rotated" {
+		t.Fatal("did not reload a rotated CLI access token")
+	}
+	write(`{"auth_mode":"chatgpt","tokens":{"access_token":"other","account_id":"other-account"}}`)
+	if _, _, ok, err := resolver(t.Context(), false); err == nil || ok {
+		t.Fatal("reused the old account header with a different account")
+	}
+	write(`{"auth_mode":"chatgpt","tokens":{"id_token":"identity","refresh_token":"refresh","account_id":"account"}}`)
+	if login, _ := OAuthLoginForProfile(profile); login != nil {
+		t.Fatal("identity or refresh token accepted as bearer")
+	}
+}
+
 func TestOAuthLoginForProfileBindsBearerAndAccountToSameLogin(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "oauth-tokens.json")
 	t.Setenv("ZERO_OAUTH_STORAGE", "file")

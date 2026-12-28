@@ -22,6 +22,7 @@ import (
 	"github.com/Twigpine/zero/internal/modelregistry"
 	"github.com/Twigpine/zero/internal/notify"
 	"github.com/Twigpine/zero/internal/providercatalog"
+	"github.com/Twigpine/zero/internal/providermodelcatalog"
 	"github.com/Twigpine/zero/internal/providermodeldiscovery"
 	"github.com/Twigpine/zero/internal/providers"
 	"github.com/Twigpine/zero/internal/sandbox"
@@ -1391,11 +1392,16 @@ func modelContextWindow(registry modelregistry.Registry, modelID string) int {
 // bounded by a short timeout, and degrades to the fallback on any error — so a
 // headless run is never blocked or failed by it.
 func resolveAgentContextWindow(ctx context.Context, registry modelregistry.Registry, profile config.ProviderProfile) int {
-	if window := modelContextWindow(registry, profile.Model); window > 0 {
+	codex, lite := providermodelcatalog.CodexLiteModel(profile.Model)
+	lite = lite && providercatalog.NormalizeID(profile.CatalogID) == "chatgpt"
+	if window := modelContextWindow(registry, profile.Model); !lite && window > 0 {
 		return window
 	}
 	if window := discoveredModelContextWindow(ctx, profile, providermodeldiscovery.Options{}); window > 0 {
 		return window
+	}
+	if lite {
+		return codex.ContextWindow
 	}
 	return modelregistry.AgentContextWindow(0)
 }

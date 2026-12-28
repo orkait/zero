@@ -23,13 +23,12 @@ import (
 )
 
 const (
-	anthropicVersion = "2023-06-01"
-	// GPT-6.1 Terra's documented Codex client floor: https://learn.chatgpt.com/docs/models.
-	chatGPTModelsProtocolVersion = "0.159.0"
-	chatGPTMetadataTimeout       = time.Second
+	anthropicVersion       = "2023-06-01"
+	chatGPTMetadataTimeout = time.Second
 )
 
 type Model struct {
+	UseResponsesLite       *bool
 	ID                     string
 	Description            string
 	ContextWindow          int
@@ -360,26 +359,8 @@ func discoverOpenAIModels(ctx context.Context, profile config.ProviderProfile, o
 	}
 	var configure func(*http.Request)
 	if providercatalog.NormalizeID(profile.CatalogID) == "chatgpt" {
-		parsed, parseErr := url.Parse(endpoint)
-		if parseErr != nil {
-			return nil, fmt.Errorf("parse ChatGPT models endpoint: %w", parseErr)
-		}
-		clientVersion := strings.TrimSpace(options.ClientVersion)
-		if clientVersion == "" {
-			clientVersion = chatGPTModelsProtocolVersion
-		}
-		query := parsed.Query()
-		query.Set("client_version", clientVersion)
-		parsed.RawQuery = query.Encode()
-		endpoint = parsed.String()
 		configure = func(request *http.Request) {
-			account := ""
-			if options.CodexAccountResolver != nil {
-				if resolved, ok, resolveErr := options.CodexAccountResolver(request.Context()); resolveErr == nil && ok {
-					account = resolved
-				}
-			}
-			openai.ApplyCodexHeaders(request, account, options.UserAgent)
+			openai.ApplyCodexModelHeaders(request, options.CodexAccountResolver, options.UserAgent, options.ClientVersion)
 		}
 	}
 	return fetchProviderModels(ctx, endpoint, profile, options, providerio.AuthHeaders{
@@ -451,7 +432,7 @@ func fetchProviderModels(ctx context.Context, endpoint string, profile config.Pr
 		return nil, fmt.Errorf("the list of models is larger than the limit of %d MiB", providermodelcatalog.ListSizeLimit>>20)
 	}
 
-	models, err := parseModelsResponse(body)
+	models, err := parseProviderModelsResponse(body, profile.CatalogID)
 	if err != nil {
 		return nil, redact(err)
 	}
@@ -519,6 +500,8 @@ type modelsResponseItem struct {
 	Visibility         string   `json:"visibility"`
 	Status             string   `json:"status"`
 	ContextWindow      int      `json:"context_window"`
+	MaxContextWindow   int      `json:"max_context_window"`
+	UseResponsesLite   *bool    `json:"use_responses_lite"`
 	ContextWindowAlt   int      `json:"contextWindow"`
 	ContextLength      int      `json:"context_length"`
 	MaxContextLength   int      `json:"max_context_length"`
@@ -555,7 +538,7 @@ type modelsResponse struct {
 	Models []modelsResponseItem `json:"models"`
 }
 
-func parseModelsResponse(body []byte) ([]Model, error) {
+func parseProviderModelsResponse(body []byte, catalogID string) ([]Model, error) {
 	var payload modelsResponse
 	if err := modelregistry.DecodeModelList(body, &payload); err != nil {
 		return nil, fmt.Errorf("decode models response: %w", err)
@@ -598,6 +581,9 @@ func parseModelsResponse(body []byte) ([]Model, error) {
 			item.ContextLength,
 			item.MaxContextLength,
 		)
+		if providercatalog.NormalizeID(catalogID) == "chatgpt" && item.MaxContextWindow > 0 {
+			contextWindow = item.MaxContextWindow
+		}
 		toolCall := item.ToolCall || item.ToolCallCamel || item.Tools ||
 			discoveryContainsFold(item.SupportedParameters, "tools")
 		reasoning, listedEfforts := providermodelcatalog.ParseReasoning(item.Reasoning)
@@ -616,6 +602,7 @@ func parseModelsResponse(body []byte) ([]Model, error) {
 			outputModalities = providermodelcatalog.CleanModalities(item.Architecture.OutputModalities)
 		}
 		models = append(models, Model{
+			UseResponsesLite:       item.UseResponsesLite,
 			ID:                     id,
 			Description:            description,
 			ContextWindow:          contextWindow,
@@ -744,6 +731,7 @@ func mergeLiveModels(provider providercatalog.Descriptor, liveModels []Model, ca
 	result := make([]Model, 0, len(liveModels))
 	for _, live := range liveModels {
 		if catalog, ok := byID[live.ID]; ok {
+			catalog.UseResponsesLite = live.UseResponsesLite
 			if preferLive {
 				if providermodelcatalog.IsKnownNonCodingModelID(catalog.ID) {
 					continue

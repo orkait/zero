@@ -266,8 +266,8 @@ func TestProviderWizardChatGPTOAuthModelsUseCodexSet(t *testing.T) {
 	if got["gpt-5"] {
 		t.Fatalf("ChatGPT OAuth models should not include stale gpt-5 fallback; got %#v", providerWizardModelIDs(models))
 	}
-	if models[0].ID != "gpt-6.1-sol" {
-		t.Fatalf("default ChatGPT OAuth model = %q, want gpt-6.1-sol", models[0].ID)
+	if models[0].ID != "gpt-6.3-astra" {
+		t.Fatalf("default ChatGPT OAuth model = %q, want gpt-6.3-astra", models[0].ID)
 	}
 }
 

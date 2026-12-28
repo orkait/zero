@@ -19,6 +19,7 @@ import (
 	"github.com/Twigpine/zero/internal/config"
 	"github.com/Twigpine/zero/internal/providercatalog"
 	"github.com/Twigpine/zero/internal/providers"
+	"github.com/Twigpine/zero/internal/providers/openai"
 	"github.com/Twigpine/zero/internal/providers/providerio"
 	"github.com/Twigpine/zero/internal/proxydial"
 	"github.com/Twigpine/zero/internal/redaction"
@@ -48,13 +49,14 @@ const (
 const defaultTimeout = 5 * time.Second
 
 type Options struct {
-	Profile       config.ProviderProfile
-	Connectivity  bool
-	HTTPClient    *http.Client
-	Resolver      Resolver
-	OAuthResolver providerio.TokenResolver
-	Timeout       time.Duration
-	UserAgent     string
+	Profile              config.ProviderProfile
+	Connectivity         bool
+	HTTPClient           *http.Client
+	Resolver             Resolver
+	OAuthResolver        providerio.TokenResolver
+	CodexAccountResolver openai.CodexAccountResolver
+	Timeout              time.Duration
+	UserAgent            string
 }
 
 type Resolver interface {
@@ -419,6 +421,9 @@ func healthRequest(ctx context.Context, profile config.ProviderProfile, kind con
 		request.Header.Set("User-Agent", options.UserAgent)
 	}
 	applyAuth(request, profile, kind)
+	if providercatalog.NormalizeID(profile.CatalogID) == "chatgpt" {
+		openai.ApplyCodexModelHeaders(request, options.CodexAccountResolver, options.UserAgent, "")
+	}
 	return request, allowLoopbackOrPrivate, nil
 }
 

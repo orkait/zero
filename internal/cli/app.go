@@ -690,7 +690,9 @@ func fillAppDeps(deps appDeps) appDeps {
 	deps.probeProviderHealth = func(ctx context.Context, options providerhealth.Options) providerhealth.Result {
 		options.Profile = applyStoredProviderKeyAt(options.Profile, userConfigPath)
 		if options.OAuthResolver == nil {
-			options.OAuthResolver, _ = oauthLoginForProfile(options.Profile)
+			resolver, key := oauthLoginForProfile(options.Profile)
+			options.OAuthResolver = resolver
+			options.CodexAccountResolver = providers.CodexAccountResolverForLogin(key)
 		}
 		return baseProbeProviderHealth(ctx, options)
 	}

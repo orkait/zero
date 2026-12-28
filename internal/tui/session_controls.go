@@ -166,6 +166,10 @@ func (m model) fastModeSupported() bool {
 }
 
 func (m model) discoveredModelsForActiveProvider() []providermodeldiscovery.Model {
+	if m.providerProfile.CatalogID == "chatgpt" {
+		models, _ := m.discoveredModelsForActiveRoute()
+		return models
+	}
 	for _, key := range []string{m.providerProfile.CatalogID, m.providerProfile.Name, m.providerName} {
 		key = strings.TrimSpace(key)
 		if key == "" {

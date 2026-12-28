@@ -51,11 +51,13 @@ func (provider *codexTurnSessionProvider) OpenTurnSession(ctx context.Context) (
 		return nil, errors.New("codex turn session requires a provider")
 	}
 	sessionCtx, cancel := context.WithCancel(ctx)
+	turnProvider := *provider.provider
 	return &codexTurnSession{
-		ctx:         sessionCtx,
-		cancel:      cancel,
-		provider:    provider.provider,
-		prewarmDone: make(chan struct{}),
+		ctx:            sessionCtx,
+		cancel:         cancel,
+		provider:       &turnProvider,
+		deferHandshake: turnProvider.liteDefaultEffort != "" || turnProvider.modelResolver != nil,
+		prewarmDone:    make(chan struct{}),
 	}, nil
 }
 
@@ -64,9 +66,10 @@ func (provider *codexTurnSessionProvider) Capabilities() zeroruntime.ProviderCap
 }
 
 type codexTurnSession struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	provider *CodexProvider
+	deferHandshake bool
+	ctx            context.Context
+	cancel         context.CancelFunc
+	provider       *CodexProvider
 
 	mu             sync.Mutex
 	connection     *websocket.Conn
@@ -84,9 +87,17 @@ type codexTurnSession struct {
 // Prewarm starts the WebSocket handshake without blocking prompt assembly. The
 // first Stream waits for this bounded attempt; failure simply selects HTTP/SSE.
 func (session *codexTurnSession) Prewarm(ctx context.Context) error {
+	if !session.deferHandshake {
+		session.startHandshake(ctx, "")
+	}
+	return nil
+}
+
+func (session *codexTurnSession) startHandshake(ctx context.Context, sessionID string) {
 	session.prewarmOnce.Do(func() {
 		go func() {
 			defer close(session.prewarmDone)
+			session.provider.bindTurn(session.ctx, sessionID)
 			prewarmCtx, cancel := context.WithTimeout(session.ctx, prewarmTimeout)
 			defer cancel()
 			recorder := trace.FromContext(ctx)
@@ -103,11 +114,10 @@ func (session *codexTurnSession) Prewarm(ctx context.Context) error {
 			session.connection = connection
 		}()
 	})
-	return nil
 }
 
 func (session *codexTurnSession) Stream(ctx context.Context, request zeroruntime.CompletionRequest) (<-chan zeroruntime.StreamEvent, error) {
-	_ = session.Prewarm(ctx)
+	session.startHandshake(ctx, request.PromptCacheKey)
 	select {
 	case <-session.prewarmDone:
 	case <-ctx.Done():

@@ -57,7 +57,7 @@ func newCodexResponsesServer(t *testing.T, rec *codexRequest, payloads ...string
 		rec.userAgent = r.Header.Get("User-Agent")
 		rec.auth = r.Header.Get("Authorization")
 		rec.otherHeader = map[string]string{}
-		for _, k := range []string{"Content-Type", "X-Extra"} {
+		for _, k := range []string{"Content-Type", "X-Extra", "version", "session-id", "thread-id", "x-client-request-id", "x-openai-internal-codex-responses-lite", "Accept"} {
 			rec.otherHeader[k] = r.Header.Get(k)
 		}
 		_ = json.NewDecoder(r.Body).Decode(&rec.body)
@@ -78,6 +78,69 @@ func drainCodexEvents(t *testing.T, stream <-chan zeroruntime.StreamEvent) {
 		if ev.Type == zeroruntime.StreamEventError {
 			t.Fatalf("unexpected error event: %q", ev.Error)
 		}
+	}
+}
+
+func TestCodexLiteRequest(t *testing.T) {
+	var rec codexRequest
+	server := newCodexTestServer(t, &rec)
+	defer server.Close()
+	p, err := NewCodexProvider(CodexOptions{
+		Options:   Options{BaseURL: server.URL, APIKey: "access", Model: "gpt-6.3-astra", MaxTokens: 100},
+		AccountID: "account",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := p.StreamCompletion(t.Context(), zeroruntime.CompletionRequest{
+		PromptCacheKey: "session-1", ReasoningEffort: "xhigh",
+		Messages: []zeroruntime.Message{
+			{Role: zeroruntime.MessageRoleSystem, Content: "instructions"},
+			{Role: zeroruntime.MessageRoleUser, Content: "hello"},
+		},
+		Tools: []zeroruntime.ToolDefinition{{Name: "lookup"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drainCodexEvents(t, stream)
+	for key, want := range map[string]string{
+		"version": "0.180.0", "session-id": "session-1", "thread-id": "session-1",
+		"x-client-request-id": "session-1", "x-openai-internal-codex-responses-lite": "true",
+		"Accept": "text/event-stream",
+	} {
+		if got := rec.otherHeader[key]; got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	if rec.body["tools"] != nil || rec.body["instructions"] != nil || rec.body["max_output_tokens"] != nil ||
+		rec.body["parallel_tool_calls"] != false || rec.body["tool_choice"] != "auto" {
+		t.Fatalf("unexpected Lite request: %v", rec.body)
+	}
+	var body struct {
+		Input []struct {
+			Type, Role string
+			Tools      []struct {
+				Name  string
+				Tools []struct{ Name string }
+			}
+		}
+		Reasoning struct{ Effort, Context string }
+	}
+	data, err := json.Marshal(rec.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Input) != 3 || body.Input[0].Type != "additional_tools" || body.Input[1].Role != "developer" ||
+		body.Input[2].Role != "user" || body.Reasoning.Effort != "xhigh" || body.Reasoning.Context != "all_turns" {
+		t.Fatalf("unexpected input or reasoning: %+v", body)
+	}
+	tools := body.Input[0].Tools
+	if len(tools) != 1 || tools[0].Name != "functions" || len(tools[0].Tools) != 1 || tools[0].Tools[0].Name != "lookup" {
+		t.Fatalf("unexpected tool namespace: %+v", tools)
 	}
 }
 

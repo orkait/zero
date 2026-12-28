@@ -17,6 +17,7 @@ import (
 
 	"github.com/Twigpine/zero/internal/config"
 	"github.com/Twigpine/zero/internal/oauth"
+	"github.com/Twigpine/zero/internal/providers"
 )
 
 const providerManagerMaxVisible = 10
@@ -177,6 +178,9 @@ func providerManagerCredState(profile config.ProviderProfile, local bool, store 
 	}
 	if opencodeGoKeyAvailable(profile) {
 		return "opencode auth.json"
+	}
+	if providers.HasCodexCLILogin(profile) {
+		return "Codex CLI"
 	}
 	if profile.APIKeyStored {
 		return "stored key missing"

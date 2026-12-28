@@ -36,7 +36,7 @@ func TestEnsureChatGPTDefaultPreservesSavedSelection(t *testing.T) {
 			if err := json.Unmarshal(body, &cfg); err != nil {
 				t.Fatal(err)
 			}
-			want := "gpt-6.1-sol"
+			want := "gpt-6.3-astra"
 			if saved != "" {
 				want = saved
 			}
