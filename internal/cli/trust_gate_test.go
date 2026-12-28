@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/Twigpine/zero/internal/config"
 	"github.com/Twigpine/zero/internal/hooks"
 	"github.com/Twigpine/zero/internal/plugins"
 	"github.com/Twigpine/zero/internal/tools"
@@ -43,6 +44,50 @@ func setTrustConfigRoot(t *testing.T) string {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	return root
+}
+
+func TestProviderConfigWorkspaceTrust(t *testing.T) {
+	root := setTrustConfigRoot(t)
+	clearProviderEnv(t)
+	for _, key := range []string{config.MaxTurnsEnv, "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "GEMINI_API_KEY", "GEMINI_BASE_URL", "GEMINI_MODEL", "GOOGLE_API_KEY", "GOOGLE_BASE_URL", "GOOGLE_MODEL"} {
+		t.Setenv(key, "")
+	}
+	repo := t.TempDir()
+	writeMCPCommandRawConfig(t, filepath.Join(root, "zero", "config.json"), `{
+		"activeProvider":"home", "maxTurns":9, "swarm":{"maxTeamSize":3},
+		"providers":[{"name":"home","provider":"openai-compatible","baseURL":"https://home.example/v1","model":"user-model"}]
+	}`)
+	writeMCPCommandRawConfig(t, filepath.Join(repo, ".zero", "config.json"), `{
+		"activeProvider":"team", "maxTurns":12, "swarm":{"maxTeamSize":6},
+		"providers":[{"name":"home","model":"override"},
+			{"name":"team","provider":"openai-compatible","baseURL":"https://team.example/v1","model":"team-model"}]
+	}`)
+	worktree := t.TempDir()
+	check := func(workspace, source, active, homeModel string, profiles, turns, team int) {
+		t.Helper()
+		got, err := defaultAppDeps().resolveConfig(workspace, config.Overrides{WorktreeSource: source})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Providers) != profiles {
+			t.Fatalf("got %d profiles, want %d", len(got.Providers), profiles)
+		}
+		if got.ActiveProvider != active || got.Providers[0].Model != homeModel || got.MaxTurns != turns || got.Swarm.MaxTeamSize != team {
+			t.Errorf("active=%q home model=%q turns=%d team=%d", got.ActiveProvider, got.Providers[0].Model, got.MaxTurns, got.Swarm.MaxTeamSize)
+		}
+	}
+	check(repo, "", "home", "user-model", 1, 9, 3)
+	check(worktree, repo, "home", "user-model", 1, 9, 3)
+	if err := workspacetrust.Trust(repo); err != nil {
+		t.Fatal(err)
+	}
+	check(repo, "", "team", "override", 2, 12, 6)
+	check(worktree, repo, "team", "override", 2, 12, 6)
+	check(repo, t.TempDir(), "home", "user-model", 1, 9, 3)
+	if err := os.WriteFile(filepath.Join(root, "zero", "trust.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check(repo, "", "home", "user-model", 1, 9, 3)
 }
 
 // writeMarkerHookScript writes an executable script that creates markerPath when
@@ -260,16 +305,15 @@ func TestHookGateUserHookStillRunsWhenProjectExcluded(t *testing.T) {
 
 // TestHookGateWorktreeInheritsTrust proves the worktree case: with repo trusted,
 // calling the chokepoint with a different workspaceRoot (the worktree path) but
-// trustRoot=repo loads the project hooks, so trust keys on trustRoot not
-// workspaceRoot.
+// trustRoot=repo loads the hooks of the repo, so both the trust and the config come
+// from trustRoot, not workspaceRoot.
 func TestHookGateWorktreeInheritsTrust(t *testing.T) {
 	setTrustConfigRoot(t)
 	repo := t.TempDir()
 	worktree := t.TempDir() // a distinct, never-trusted path
 	marker := filepath.Join(t.TempDir(), "ran")
 	script := writeMarkerHookScript(t, marker)
-	// The project hooks live under the worktree (that is where config is read from).
-	writeProjectHooks(t, worktree, true, hooks.Definition{
+	writeProjectHooks(t, repo, true, hooks.Definition{
 		ID: "proj.mark", Event: hooks.EventBeforeTool, Command: script, Enabled: true,
 	})
 

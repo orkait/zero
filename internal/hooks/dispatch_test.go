@@ -436,6 +436,40 @@ func TestExecCommandRunnerCapturesExitAndStdin(t *testing.T) {
 	}
 }
 
+func TestHookScrubsInheritedCredentials(t *testing.T) {
+	if os.Getenv("ZERO_HOOK_ENV_HELPER") == "1" {
+		for _, key := range []string{"GH_TOKEN", "CUSTOM_SECRET", "DATABASE_URL"} {
+			if _, ok := os.LookupEnv(key); ok {
+				fmt.Fprintln(os.Stderr, "inherited "+key)
+				os.Exit(1)
+			}
+		}
+		if os.Getenv("ZERO_FIXTURE_SAFE") != "yes" {
+			os.Exit(2)
+		}
+		fmt.Println("environment checked")
+		os.Exit(0)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZERO_FIXTURE_SAFE", "yes")
+	for _, key := range []string{"GH_TOKEN", "CUSTOM_SECRET", "DATABASE_URL"} {
+		t.Setenv(key, "fixture")
+	}
+	for _, runner := range []*execution.Runner{nil, execution.NewRunner(&hookExecutionPreparer{})} {
+		dispatcher := NewDispatcher(DispatcherOptions{
+			Config: beforeToolConfig(Definition{ID: "env", Event: EventBeforeTool, Command: exe, Args: []string{"-test.run=^TestHookScrubsInheritedCredentials$"}, Enabled: true}),
+			Cwd:    t.TempDir(), Env: []string{"ZERO_HOOK_ENV_HELPER=1"}, Execution: runner,
+		})
+		outcome := dispatcher.Dispatch(context.Background(), DispatchInput{Event: EventBeforeTool, ToolName: "bash"})
+		if outcome.Blocked || outcome.Ran != 1 || !strings.Contains(strings.Join(outcome.Messages, " "), "environment checked") {
+			t.Errorf("hook environment check (runner=%v) failed: %s", runner != nil, outcome.Reason)
+		}
+	}
+}
+
 func TestDispatcherRoutesHookThroughTypedExecutionOrigin(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses /bin/sh")
@@ -506,5 +540,76 @@ func TestDispatchBeforeToolFailsClosedWhenHookTimesOut(t *testing.T) {
 	}
 	if !strings.Contains(outcome.Reason, "timed out") {
 		t.Fatalf("Reason = %q, want a timeout reason", outcome.Reason)
+	}
+}
+
+func TestDispatchBeforeToolFailsClosedWhenConfigCouldNotBeLoaded(t *testing.T) {
+	dispatcher := NewDispatcher(DispatcherOptions{ConfigError: "invalid hook config: /tmp/hooks.json: unexpected EOF"})
+
+	outcome := dispatcher.Dispatch(context.Background(), DispatchInput{Event: EventBeforeTool, ToolName: "bash"})
+
+	if !outcome.Blocked {
+		t.Fatalf("outcome = %#v, want blocked", outcome)
+	}
+	if outcome.Ran != 0 {
+		t.Fatalf("Ran = %d, want 0", outcome.Ran)
+	}
+	if !strings.Contains(outcome.Reason, "hook config could not be loaded") {
+		t.Fatalf("Reason = %q", outcome.Reason)
+	}
+}
+
+func TestDispatchNonBlockingEventDoesNotVetoOnConfigError(t *testing.T) {
+	dispatcher := NewDispatcher(DispatcherOptions{ConfigError: "invalid hook config: /tmp/hooks.json: unexpected EOF"})
+
+	outcome := dispatcher.Dispatch(context.Background(), DispatchInput{Event: EventAfterTool, ToolName: "bash"})
+
+	if outcome.Blocked {
+		t.Fatalf("outcome = %#v, want non-blocking", outcome)
+	}
+}
+
+func TestDispatchAdvisoryHookRunsWhenConfigCouldNotBeLoaded(t *testing.T) {
+	ran := 0
+	runner := func(context.Context, string, []string, []byte, string, []string) commandResult {
+		ran++
+		return commandResult{ExitCode: 0}
+	}
+	config := Config{Enabled: true, Hooks: []Definition{{
+		ID:      "zero.advisory",
+		Event:   EventAfterTool,
+		Command: "audit",
+		Enabled: true,
+	}}}
+	dispatcher := NewDispatcher(DispatcherOptions{
+		Config:      config,
+		ConfigError: "invalid hook config: /tmp/hooks.json: unexpected EOF",
+		run:         runner,
+	})
+
+	outcome := dispatcher.Dispatch(context.Background(), DispatchInput{Event: EventAfterTool, ToolName: "bash"})
+
+	if outcome.Blocked {
+		t.Fatalf("outcome = %#v, want non-blocking", outcome)
+	}
+	if ran != 1 || outcome.Ran != 1 {
+		t.Fatalf("advisory hook ran=%d outcome.Ran=%d, want 1", ran, outcome.Ran)
+	}
+}
+
+func TestWatchesTool(t *testing.T) {
+	watches := func(enabled bool, hook Definition) bool {
+		hook.ID, hook.Command, hook.Enabled = "h1", "note", true
+		return NewDispatcher(DispatcherOptions{Config: Config{Enabled: enabled, Hooks: []Definition{hook}}}).WatchesTool("bash")
+	}
+	if (*Dispatcher)(nil).WatchesTool("bash") {
+		t.Error("no dispatcher watches a tool")
+	}
+	if !watches(true, Definition{Event: EventBeforeTool}) || !watches(true, Definition{Event: EventAfterTool, Matcher: "bash"}) {
+		t.Error("a hook on tool calls is not seen")
+	}
+	if watches(false, Definition{Event: EventBeforeTool}) || watches(true, Definition{Event: EventSessionStart}) ||
+		watches(true, Definition{Event: EventBeforeTool, Matcher: "read_file"}) {
+		t.Error("a hook that never runs for bash is taken as one that does")
 	}
 }
